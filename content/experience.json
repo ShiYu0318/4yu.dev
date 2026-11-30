@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-18",
+  "updated": "2026-11-30",
   "typeColors": {
     "實習": "purple",
     "教學": "green",
@@ -16,7 +16,7 @@
   },
   "items": [
     {
-      "title": "社群課程 - Deep Reinforcement Learning 深度強化學習基礎理論與遊戲訓練實作",
+      "title": "社群課程 - Deep Reinforcement Learning from Fundamentals to Frontiers：深度強化學習從基礎理論到前沿研究與遊戲訓練實作",
       "role": "講師",
       "result": null,
       "org": "GDGoC@NCU（國立中央大學 Google 學生開發者社群）",
@@ -142,9 +142,9 @@
       "link": "https://iisr.csie.ncu.edu.tw/"
     },
     {
-      "title": "AI CUP 2026 春季 ESG 永續承諾驗證競賽",
+      "title": "AI CUP 2026 春季賽 - ESG 永續承諾驗證競賽",
       "role": "參賽者",
-      "result": "前標（Rank #19/642, TEAM_10537）",
+      "result": "前標（Rank #23/344, Top 3.1%, TEAM_10537）",
       "org": "教育部生成式 AI 應用競賽計畫辦公室",
       "type": "競賽",
       "fields": [
@@ -157,9 +157,9 @@
       "link": null
     },
     {
-      "title": "AI CUP 2026 春季 基於時序資料之桌球戰術與結果預測競賽",
+      "title": "AI CUP 2026 春季賽 - 基於時序資料之桌球戰術與結果預測競賽",
       "role": "參賽者",
-      "result": "佳作（Rank #13/1144, TEAM_10097）",
+      "result": "佳作（Rank #13/628, Top 6.7%,  TEAM_10097）",
       "org": "教育部生成式 AI 應用競賽計畫辦公室",
       "type": "競賽",
       "fields": [
