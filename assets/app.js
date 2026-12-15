@@ -1267,17 +1267,18 @@
 
     const tick = () => {
       let energy = 0;
-      const R = 70, R2 = R * R;
+      // 推開的範圍小、力道輕，彈簧拉得比較緊：游標經過只會撥開一小圈，貓的輪廓還認得出來
+      const R = 48, R2 = R * R;
       for (const d of dots) {
         if (pointer) {
           const dx = d.x - pointer.x, dy = d.y - pointer.y, d2 = dx * dx + dy * dy;
           if (d2 < R2 && d2 > 0.01) {
-            const dist = Math.sqrt(d2), f = (1 - dist / R) * 2.8;
+            const dist = Math.sqrt(d2), f = (1 - dist / R) * 1.1;
             d.vx += (dx / dist) * f; d.vy += (dy / dist) * f;
           }
         }
-        d.vx = (d.vx + (d.hx - d.x) * 0.055) * 0.8;
-        d.vy = (d.vy + (d.hy - d.y) * 0.055) * 0.8;
+        d.vx = (d.vx + (d.hx - d.x) * 0.08) * 0.78;
+        d.vy = (d.vy + (d.hy - d.y) * 0.08) * 0.78;
         d.x += d.vx; d.y += d.vy;
         energy += Math.abs(d.vx) + Math.abs(d.vy) + Math.abs(d.hx - d.x) * 0.1;
       }
