@@ -125,105 +125,91 @@
     },
 
     // 換頁布幕：點站內連結時布幕從下蓋上，新頁面載入後從上收起
-    /* 加載畫面：像擴散模型在去噪。整個畫面先是高斯雜訊，時間步 t 從 1000 倒數到 0，
-       每一步 x_t = √ᾱ·x̂₀ + √(1−ᾱ)·ε（cosine schedule），x̂₀ 先只有輪廓（低頻），越接近 t=0 細節越清楚，
-       最後去噪成點陣版的 4yü.dev（「.dev」是電光藍）。資料載好後反過來加噪、底色淡掉。
-       雜訊每一步只換一部分（ε 帶記憶），畫面是流動的顆粒而不是閃爍。只在同一次瀏覽的第一頁出現；減少動態時不出現。 */
+    /* 加載畫面：像擴散模型的取樣過程。幾千顆細小的粒子一開始是一團高斯雜訊，
+       每顆粒子有自己的雜訊位置與落在字形裡的終點，位置 = 雜訊 + (終點 − 雜訊)·s，s 從 0 走到 1；
+       另外疊上一個有記憶的隨機漫步（Langevin 的那一項），幅度跟著 σ 縮小，所以是由散到聚、由抖到穩。
+       底部的 STEP 00 / 50、σ 1.00 跟著走，最後收斂成 4yü.dev（「.dev」是電光藍）。
+       資料載好後反過來加噪（s 退回去）、底色淡掉。只在同一次瀏覽的第一頁出現；減少動態時不出現。 */
     loader() {
       const root = document.documentElement;
       const done = () => { root.classList.remove("is-loading"); try { sessionStorage.setItem("loaded", "1"); } catch { /* 忽略 */ } };
       if (!root.classList.contains("is-loading") || !motion) { done(); return; }
-      this.introDelay = 1.8;
-      this.introEnd = performance.now() / 1000 + 1.8;
+      this.introDelay = 1.9;
+      this.introEnd = performance.now() / 1000 + 1.9;
       const el = document.createElement("div"); el.className = "loader-screen"; el.setAttribute("aria-hidden", "true");
       const cv = document.createElement("canvas"); el.appendChild(cv); document.body.appendChild(el);
       root.classList.remove("is-loading");
       root.style.overflow = "hidden";
       const c = cv.getContext("2d"), W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       cv.width = W * dpr; cv.height = H * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const mono = cssVar("--font-mono");
-      const rgb = (v) => { const m = cssVar(v).match(/[0-9a-f]{2}/gi); return m ? m.map((h) => parseInt(h, 16)) : [237, 237, 237]; };
-      const TXT = rgb("--text"), ACC = rgb("--accent"), MUTED = cssVar("--muted");
+      const mono = cssVar("--font-mono"), TEXT = cssVar("--text"), ACCENT = cssVar("--accent"), MUTED = cssVar("--muted");
       const fontReady = Promise.race([document.fonts?.load(`100px ${mono}`) ?? Promise.resolve(), new Promise((r) => setTimeout(r, 700))]);
       fontReady.then(() => {
-        // 「潛空間」：每 g 個像素一格
-        const g = W < 760 ? 4 : 6, cols = Math.ceil(W / g), rows = Math.ceil(H / g), N = cols * rows;
-        const size = Math.min(W / 5.4, 200);
-        const off = document.createElement("canvas"), oc = off.getContext("2d");
+        const small = W < 760, size = Math.min(W / 5.4, 200);
+        // 字形取樣：每 2px 一個候選終點
+        const off = document.createElement("canvas"), oc = off.getContext("2d", { willReadFrequently: true });
         off.width = W; off.height = H;
         oc.font = `${size}px ${mono}`; oc.textAlign = "center"; oc.textBaseline = "middle"; oc.fillStyle = "#fff";
         oc.fillText("4yü.dev", W / 2, H / 2);
-        const split = (W / 2 - oc.measureText("4yü.dev").width / 2 + oc.measureText("4yü").width) / g;
-        const px = oc.getImageData(0, 0, W, H).data;
-        // x₀：字是 1、底是 0；blur 是只保留低頻的版本（模型早期只猜得出大概的形狀）
-        const x0 = new Float32Array(N), blur = new Float32Array(N), tmp = new Float32Array(N), acc = new Uint8Array(N);
-        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-          const i = y * cols + x, sx = Math.min(W - 1, x * g + (g >> 1)), sy = Math.min(H - 1, y * g + (g >> 1));
-          x0[i] = px[(sy * W + sx) * 4 + 3] / 255; acc[i] = x >= split ? 1 : 0;
+        const split = W / 2 - oc.measureText("4yü.dev").width / 2 + oc.measureText("4yü").width;
+        const px = oc.getImageData(0, 0, W, H).data, cand = [];
+        for (let y = 1; y < H; y += 2) for (let x = 1; x < W; x += 2) if (px[(y * W + x) * 4 + 3] > 140) cand.push(x, y);
+        const nc = cand.length / 2;
+        if (!nc) { el.remove(); root.style.overflow = ""; done(); return; }
+        const N = Math.round(Math.min(small ? 3200 : 6400, Math.max(1500, nc * 1.1)));
+        const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-9)) * Math.cos(2 * Math.PI * Math.random());
+        const TX = new Float32Array(N), TY = new Float32Array(N), NX = new Float32Array(N), NY = new Float32Array(N);
+        const JX = new Float32Array(N), JY = new Float32Array(N), dev = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+          const j = (Math.random() * nc) | 0;
+          TX[i] = cand[2 * j] + (Math.random() - 0.5) * 2; TY[i] = cand[2 * j + 1] + (Math.random() - 0.5) * 2;
+          NX[i] = W / 2 + gauss() * W * 0.3; NY[i] = H / 2 + gauss() * H * 0.3;
+          JX[i] = gauss(); JY[i] = gauss(); dev[i] = TX[i] >= split ? 1 : 0;
         }
-        const R = W < 760 ? 4 : 5;                 // 兩次方框模糊 ≈ 高斯
-        const box = (src, dst, dx, dy) => {
-          for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-            let sum = 0, n = 0;
-            for (let k = -R; k <= R; k++) {
-              const xx = x + k * dx, yy = y + k * dy;
-              if (xx >= 0 && xx < cols && yy >= 0 && yy < rows) { sum += src[yy * cols + xx]; n++; }
-            }
-            dst[y * cols + x] = sum / n;
-          }
-        };
-        box(x0, tmp, 1, 0); box(tmp, blur, 0, 1);
-        // 高斯雜訊表 + 帶記憶的 ε
-        const gauss = new Float32Array(1 << 16);
-        for (let i = 0; i < gauss.length; i += 2) {
-          const u = Math.random() || 1e-9, v = Math.random(), r = Math.sqrt(-2 * Math.log(u));
-          gauss[i] = r * Math.cos(2 * Math.PI * v); gauss[i + 1] = r * Math.sin(2 * Math.PI * v);
-        }
-        const eps = new Float32Array(N);
-        for (let i = 0; i < N; i++) eps[i] = gauss[(Math.random() * gauss.length) | 0];
-        const img = new ImageData(cols, rows), d = img.data, lo = document.createElement("canvas");
-        lo.width = cols; lo.height = rows;
-        const lc = lo.getContext("2d");
-        const abar = (t) => Math.cos(((t + 0.008) / 1.008) * Math.PI / 2) ** 2;   // cosine schedule
-        const st = { t: 1 };
-        const draw = () => {
-          const t = st.t, a = abar(t), sa = Math.sqrt(a), sn = Math.sqrt(1 - a);
-          const sharp = Math.min(1, Math.max(0, (0.75 - t) / 0.6)), w = sharp * sharp * (3 - 2 * sharp);
-          const keep = 0.82, fresh = Math.sqrt(1 - keep * keep), o = (Math.random() * gauss.length) | 0, mask = gauss.length - 1;
-          for (let i = 0; i < N; i++) {
-            eps[i] = keep * eps[i] + fresh * gauss[(o + i * 7) & mask];
-            const xh = blur[i] + (x0[i] - blur[i]) * w;                          // x̂₀：由粗到細
-            const v = sa * (xh * 2 - 1) + sn * eps[i];                            // 在 [-1, 1] 空間加噪
-            const b = Math.max(0, Math.min(1, (v + 1) / 2)), k = i * 4;
-            const q = b * b;                                                      // 讓底色沉成黑，顆粒才有層次
-            const m = acc[i] ? Math.min(1, xh * 1.5) * sa : 0;                    // 顏色跟訊號一起浮現：雜訊多時是灰的
-            d[k] = (TXT[0] + (ACC[0] - TXT[0]) * m) * q; d[k + 1] = (TXT[1] + (ACC[1] - TXT[1]) * m) * q; d[k + 2] = (TXT[2] + (ACC[2] - TXT[2]) * m) * q; d[k + 3] = 255;
-          }
-          lc.putImageData(img, 0, 0);
-          c.imageSmoothingEnabled = false;
+        const dot = small ? 1.5 : 1.7, half = dot / 2;
+        const st = { s: 0 }, ease = (u) => u * u * (3 - 2 * u);
+        let lastT = 0;
+        const draw = (time) => {
+          // 隨機漫步：衰減與步幅照經過的時間換算，不同更新率看起來一樣
+          const dt = lastT ? Math.min(0.05, time - lastT) : 1 / 60; lastT = time;
+          const decay = Math.pow(0.9, dt * 60), kick = 0.75 * Math.sqrt((1 - decay * decay) / 0.19);
+          const s = ease(st.s), spread = 26 * Math.pow(1 - s, 1.6) + 0.8;
           c.clearRect(0, 0, W, H);
-          c.drawImage(lo, 0, 0, cols * g, rows * g);
-          // 時間步：t = 1000 → 0
-          const step = Math.round(t * 1000);
-          c.font = `13px ${mono}`; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.fillStyle = MUTED;
-          c.fillText(`t = ${String(step).padStart(4, "0")}`, W / 2, H - 32);
+          c.globalAlpha = Math.min(1, 0.3 + 0.75 * s);
+          for (let pass = 0; pass < 2; pass++) {
+            c.fillStyle = pass ? ACCENT : TEXT;
+            for (let i = 0; i < N; i++) {
+              if (pass === 0) { JX[i] = JX[i] * decay + (Math.random() - 0.5) * kick; JY[i] = JY[i] * decay + (Math.random() - 0.5) * kick; }
+              if (dev[i] !== pass) continue;
+              c.fillRect(NX[i] + (TX[i] - NX[i]) * s + JX[i] * spread - half, NY[i] + (TY[i] - NY[i]) * s + JY[i] * spread - half, dot, dot);
+            }
+          }
+          // 取樣進度
+          c.globalAlpha = 1; c.fillStyle = MUTED;
+          c.font = `12px ${mono}`; c.textAlign = "center"; c.textBaseline = "alphabetic";
+          const sigma = (0.02 + 0.98 * Math.pow(1 - s, 1.3)).toFixed(2);
+          c.fillText(`STEP ${String(Math.round(s * 50)).padStart(2, "0")} / 50    σ ${sigma}`, W / 2, H - 32);
         };
-        const tl = gsap.timeline({ onUpdate: draw });
-        tl.to(st, { t: 0, duration: 1.6, ease: "none" });
+        gsap.ticker.add(draw);
+        const finish = () => {
+          gsap.ticker.remove(draw); el.remove(); root.style.overflow = ""; done();
+          removeEventListener("pointerdown", skip); removeEventListener("keydown", skip);
+        };
+        const tl = gsap.timeline();
+        tl.to(st, { s: 1, duration: 1.5, ease: "none", delay: 0.25 });
         // 等資料載好（最多 3 秒）才離場
         tl.add(() => {
           tl.pause();
-          Promise.race([this.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => setTimeout(() => tl.play(), 150));
+          Promise.race([this.ready, new Promise((r) => setTimeout(r, 3000))]).then(() => setTimeout(() => tl.play(), 200));
         });
-        // 離場：反過來加噪（前向擴散），底色同時淡掉
-        tl.to(st, { t: 0.7, duration: 0.6, ease: "power2.in" })
-          .to(el, { opacity: 0, duration: 0.45, ease: "power2.in" }, "-=0.4")
-          .add(() => { el.remove(); root.style.overflow = ""; done(); removeEventListener("pointerdown", skip); removeEventListener("keydown", skip); });
+        // 離場：重新加噪，底色同時淡掉
+        tl.to(st, { s: 0.35, duration: 0.6, ease: "power2.in" })
+          .to(el, { opacity: 0, duration: 0.45, ease: "power2.in" }, "-=0.45")
+          .add(finish);
         // 不想等：點一下或按任何鍵，動畫加速播完
         const skip = () => { tl.timeScale(4); if (tl.paused()) tl.play(); };
         addEventListener("pointerdown", skip, { once: true });
         addEventListener("keydown", skip, { once: true });
-        draw();
       });
     },
 

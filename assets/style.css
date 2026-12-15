@@ -593,7 +593,7 @@ html.lenis, html.lenis body { height: auto; }
 .js .cursor.is-label .cursor-label { opacity: 1; }
 .cursor.is-label .cursor-dot, .cursor.is-hidden .cursor-dot, .cursor.is-hidden .cursor-ring { opacity: 0; }
 
-/* 第一次進站的加載畫面：像擴散模型去噪，從雜訊還原出 4yü.dev（app.js 的 FX.loader） */
+/* 第一次進站的加載畫面：粒子像擴散模型取樣一樣，從高斯雜訊收斂成 4yü.dev（app.js 的 FX.loader） */
 html.is-loading::before { content: ""; position: fixed; inset: 0; z-index: 199; background: var(--bg); }
 html.is-loading, html.is-loading body { overflow: hidden; }
 .loader-screen { position: fixed; inset: 0; z-index: 200; background: var(--bg); pointer-events: none; }
